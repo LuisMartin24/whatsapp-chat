@@ -9,7 +9,9 @@ export default function WhatsAppChat() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [newMessage, setNewMessage] = useState('');
   const [loading, setLoading] = useState(true);
-  
+  const [messagesLoading, setMessagesLoading] = useState(false);
+  const [messagesCache, setMessagesCache] = useState<Record<string, Message[]>>({});
+
   const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080';
 
   useEffect(() => {
@@ -25,32 +27,55 @@ export default function WhatsAppChat() {
       }
     };
 
-    const loadMessagesData = async (phone: string) => {
-      try {
-        const res = await fetch(`${API_BASE}/api/messages?user=${phone}`);
-        if (res.ok) {
-          const data = await res.json();
-          setMessages(data.messages || []);
+    const loadCurrentChatMessages = async () => {
+      if (currentChat && !messagesLoading) {
+        try {
+          const res = await fetch(`${API_BASE}/api/messages?user=${currentChat}`);
+          if (res.ok) {
+            const data = await res.json();
+            const newMessages = data.messages || [];
+            setMessages(newMessages);
+            setMessagesCache(prev => ({ ...prev, [currentChat]: newMessages }));
+          }
+        } catch (err) {
+          console.error('Error:', err);
         }
-      } catch (err) {
-        console.error('Error:', err);
       }
     };
 
     loadConversationsData();
     const interval = setInterval(() => {
       loadConversationsData();
-      if (currentChat) loadMessagesData(currentChat);
-    }, 10000);
+      loadCurrentChatMessages();
+    }, 15000);
     return () => clearInterval(interval);
-  }, [currentChat, API_BASE]);
+  }, [currentChat, API_BASE, messagesLoading]);
 
   useEffect(() => {
     setLoading(false);
   }, []);
 
-  const selectChat = (phone: string) => {
+  const selectChat = async (phone: string) => {
     setCurrentChat(phone);
+
+    if (!messagesCache[phone]) {
+      setMessagesLoading(true);
+      try {
+        const res = await fetch(`${API_BASE}/api/messages?user=${phone}`);
+        if (res.ok) {
+          const data = await res.json();
+          const newMessages = data.messages || [];
+          setMessages(newMessages);
+          setMessagesCache(prev => ({ ...prev, [phone]: newMessages }));
+        }
+      } catch (err) {
+        console.error('Error:', err);
+      } finally {
+        setMessagesLoading(false);
+      }
+    } else {
+      setMessages(messagesCache[phone]);
+    }
   };
 
   const sendMessage = async () => {
@@ -65,9 +90,6 @@ export default function WhatsAppChat() {
       message: newMessage
     };
 
-    console.log('Enviando a:', url);
-    console.log('Payload:', payload);
-
     try {
       const res = await fetch(url, {
         method: 'POST',
@@ -75,17 +97,29 @@ export default function WhatsAppChat() {
         body: JSON.stringify(payload)
       });
 
-      console.log('Respuesta status:', res.status);
-      console.log('Respuesta ok:', res.ok);
-
-      const data = await res.text();
-      console.log('Respuesta data:', data);
+      const data = await res.json();
 
       if (res.ok) {
+        const messageText = newMessage; // Guardar el texto antes de limpiarlo
         setNewMessage('');
-        alert('✅ Mensaje enviado');
+
+        // Agregar mensaje inmediatamente al caché y estado actual
+        const newMessageObj: Message = {
+          id: Date.now(),
+          wa_message_id: data.message_id || `outgoing_${Date.now()}`,
+          from_number: currentChat,
+          message_content: messageText,
+          message_type: 'text',
+          timestamp: new Date().toISOString(),
+          is_incoming: false
+        };
+
+        const updatedMessages = [...messages, newMessageObj];
+        setMessages(updatedMessages);
+        setMessagesCache(prev => ({ ...prev, [currentChat]: updatedMessages }));
+
       } else {
-        alert('❌ Error: ' + data);
+        alert('❌ Error: ' + (data.error || data));
       }
     } catch (err) {
       console.error('Error completo:', err);
@@ -162,7 +196,12 @@ export default function WhatsAppChat() {
 
             {/* Messages */}
             <div className="flex-1 overflow-y-auto p-4 space-y-3">
-              {messages.map((message) => (
+              {messagesLoading ? (
+                <div className="flex items-center justify-center h-full">
+                  <div className="text-gray-500">Cargando mensajes...</div>
+                </div>
+              ) : (
+                messages.map((message) => (
                 <div
                   key={message.id}
                   className={`flex ${
@@ -184,7 +223,8 @@ export default function WhatsAppChat() {
                     </p>
                   </div>
                 </div>
-              ))}
+                ))
+            )}
             </div>
 
             {/* Message Input */}
