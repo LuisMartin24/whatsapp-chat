@@ -215,7 +215,7 @@ export default function WhatsAppChat() {
                         : 'bg-green-500 text-white'
                     }`}
                   >
-                    <p className="text-sm">{message.message_content}</p>
+                    <p className="text-sm whitespace-pre-line">{message.message_content}</p>
                     <p className={`text-xs mt-1 ${
                       message.is_incoming ? 'text-gray-500' : 'text-green-100'
                     }`}>
@@ -230,13 +230,18 @@ export default function WhatsAppChat() {
             {/* Message Input */}
             <div className="p-4 border-t border-gray-200">
               <div className="flex space-x-2">
-                <input
-                  type="text"
+                <textarea
                   value={newMessage}
                   onChange={(e) => setNewMessage(e.target.value)}
-                  onKeyPress={(e) => e.key === 'Enter' && sendMessage()}
-                  placeholder="Escribe un mensaje..."
-                  className="flex-1 px-4 py-2 border border-gray-300 rounded-full focus:outline-none focus:ring-2 focus:ring-green-500"
+                  placeholder="Escribe un mensaje... (Enter + Shift para nueva línea)"
+                  className="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500 resize-none"
+                  rows={2}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      sendMessage();
+                    }
+                  }}
                 />
                 <button
                   onClick={sendMessage}
